@@ -9,13 +9,16 @@
 # Every package contains the binary plus the fish, bash and zsh completions.
 # Formats: .deb (dpkg-deb), pacman .pkg.tar.zst, .rpm (rpmbuild), and a
 # portable .tar.gz for anything else. --format forces one of deb|rpm|pacman|tarball.
+#
+# An older "servermd" package is removed first, and its saved projects and
+# logs are carried over to the serverctl paths.
 set -eu
 
 PROG=serverctl
 # Packages are published as "servermd" (the GitHub repo); the command inside
 # them is serverctl.
 PKGNAME=${SERVERCTL_PKGNAME:-servermd}
-URL=https://github.com/xingguangcuican6666/serverctl
+URL=https://github.com/xingguangcuican6666/servermd
 MAINTAINER="${SERVERCTL_MAINTAINER:-xingguangcuican6666 <xingguangcuican666@foxmail.com>}"
 BINDIR=/usr/bin
 SHAREDIR=/usr/share
@@ -27,7 +30,7 @@ FORMAT=
 DO_BUILD=1
 
 usage() {
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -57,8 +60,9 @@ ROOT=$(pwd)
 
 if [ "$DO_BUILD" = 1 ]; then
     command -v go >/dev/null || die "go is required to build $PROG"
+    export CGO_ENABLED=0
     echo "==> building (CGO disabled, static)"
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$PROG" .
+    go build -trimpath -ldflags "-s -w" -o "$PROG" .
 fi
 [ -x "$ROOT/$PROG" ] || die "no $PROG binary; run without --no-build"
 
@@ -135,6 +139,61 @@ install -m644 "$ROOT/LICENSE" "$STAGE$SHAREDIR/doc/$PROG/copyright"
 install -m644 "$ROOT/README.md" "$STAGE$SHAREDIR/doc/$PROG/README.md"
 
 # ---------------------------------------------------------------------------
+# do not lose state on upgrade
+#
+# make install used to drop the binary in ~/.local/bin with no package record;
+# a package install would shadow it but leave it behind forever. Record it so
+# uninstall.sh can find it — never delete it here.
+CLEANUP="$WORK/cleanup"
+: >"$CLEANUP"
+if [ -f "$HOME/.local/bin/$PROG" ] && [ ! -e "$BINDIR/$PROG" ]; then
+    echo "${HOME}/.local/bin/$PROG" >>"$CLEANUP"
+fi
+
+# ---------------------------------------------------------------------------
+# upgrade from the pre-rename install
+#
+# The package never touches $HOME. Projects live in ~/.config/servermd and
+# state in ~/.local/state/servermd; carry them over only when the new
+# location does not exist yet, so a re-run never clobbers newer projects.
+# Under sudo $HOME is root's, so act as the invoking user instead.
+
+OLD=servermd
+say() { echo "==> $*"; }
+
+if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && command -v sudo >/dev/null; then
+    USER_HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+    AS_USER="sudo -u $SUDO_USER"
+else
+    USER_HOME=$HOME
+    AS_USER=
+fi
+migrate() {
+    target=$1
+    from=$2
+    if [ -e "$target" ] || [ ! -f "$from" ]; then return; fi
+    if $AS_USER mkdir -p "$(dirname "$target")" && $AS_USER cp -p "$from" "$target"; then
+        say "kept $from (copied to $target)"
+    else
+        say "could not copy $from to $target — copy it by hand: cp $from $target"
+    fi
+}
+
+migrate_state() {
+    target=$1
+    from=$2
+    if [ -e "$target" ] || [ ! -d "$from" ]; then return; fi
+    if $AS_USER mkdir -p "$(dirname "$target")" && $AS_USER cp -a "$from" "$target"; then
+        say "kept $from (copied to $target)"
+    else
+        say "could not copy $from to $target — copy it by hand: cp -a $from $target"
+    fi
+}
+
+migrate "$USER_HOME/.config/$PROG/projects.json" "$USER_HOME/.config/$OLD/projects.json"
+migrate_state "$USER_HOME/.local/state/$PROG" "$USER_HOME/.local/state/$OLD"
+
+# ---------------------------------------------------------------------------
 # plain prefix install
 
 if [ "$MODE" = prefix ]; then
@@ -152,6 +211,7 @@ if [ "$MODE" = prefix ]; then
     echo "Make sure $PREFIX/bin is on PATH."
     exit 0
 fi
+
 
 # ---------------------------------------------------------------------------
 # .deb
@@ -294,4 +354,9 @@ rpm) $SUDO rpm -Uvh --replacepkgs "$PKG" || $SUDO dnf install -y "$PKG" ;;
 tarball) die "no package manager here; unpack it with: tar -xzf $PKG -C /" ;;
 esac
 
-echo "==> done: $("$BINDIR/$PROG" version)"
+say "done: $NEWEST"
+if [ -s "$CLEANUP" ]; then
+    say "an older copy of $PROG is left at $(tr '\n' ' ' <"$CLEANUP") (from 'make install')"
+    say "remove it on PATH after checking: rm $(tr '\n' ' ' <"$CLEANUP")"
+fi
+say "uninstall later with: $ROOT/uninstall.sh (projects and logs are kept)"

@@ -144,5 +144,31 @@ case "$(ls "$PKGDIR")" in
 *) fail "unexpected package format in $PKGDIR" ;;
 esac
 pass "install.sh builds a package with completions"
+# the package keeps its historical name while installing serverctl
+case "$(ls "$PKGDIR")" in
+servermd*) ;;
+*) fail "package is not named servermd: $(ls "$PKGDIR")" ;;
+esac
+pass "package name stays servermd"
+
+# --- upgrade from the pre-rename layout --------------------------------------
+# $SANDBOX/home stands in for ~; a stale ~/.local/bin copy and old state must
+# not be destroyed, and old projects must reach the new paths once.
+H="$SANDBOX/home"
+mkdir -p "$H/.local/bin" "$H/.config/servermd" "$H/.local/state/servermd/logs"
+cp ./serverctl "$H/.local/bin/serverctl"
+echo '{"projects":[{"name":"kept","dir":"/tmp"}]}' >"$H/.config/servermd/projects.json"
+echo old-log >"$H/.local/state/servermd/logs/kept.log"
+HOME="$H" sh ./install.sh --prefix "$SANDBOX/prefix" --no-build >/dev/null ||
+    fail "--prefix install failed"
+grep -q '"name":"kept"' "$H/.config/serverctl/projects.json" || fail "old registry not carried over"
+grep -qx old-log "$H/.local/state/serverctl/logs/kept.log" || fail "old logs not carried over"
+[ -f "$H/.local/bin/serverctl" ] || fail "the old ~/.local/bin copy was deleted"
+# a second install must not overwrite projects made since
+echo '{"projects":[{"name":"newer","dir":"/tmp"}]}' >"$H/.config/serverctl/projects.json"
+HOME="$H" sh ./install.sh --prefix "$SANDBOX/prefix" --no-build >/dev/null ||
+    fail "second --prefix install failed"
+grep -q 'newer' "$H/.config/serverctl/projects.json" || fail "repeat install clobbered the registry"
+pass "upgrade from servermd keeps config and state"
 
 echo "all tests passed"
