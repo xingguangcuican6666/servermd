@@ -1,11 +1,11 @@
-// servermd — a zero-configuration manager for docker compose projects.
+// serverctl — a zero-configuration manager for docker compose projects.
 //
-//	servermd add ~/compose/grocy     # register a project directory
-//	servermd start grocy             # docker compose up -d, in that directory
-//	servermd list
+//	serverctl add ~/compose/grocy     # register a project directory
+//	serverctl start grocy             # docker compose up -d, in that directory
+//	serverctl list
 //
 // There are no unit files to write. A project is one line in
-// ~/.config/servermd/projects.json, created by `add`; everything else has a
+// ~/.config/serverctl/projects.json, created by `add`; everything else has a
 // default, and the start command / working directory can be overridden with
 // flags when a project is unusual.
 package main
@@ -85,8 +85,8 @@ func homeDir() string {
 
 func loadConfig() Config {
 	cfg := Config{}
-	cfg.RegistryFile = envOr("SERVERMD_CONFIG", filepath.Join(homeDir(), ".config", "servermd", "projects.json"))
-	cfg.StateDir = envOr("SERVERMD_STATE_DIR", filepath.Join(homeDir(), ".local", "state", "servermd"))
+	cfg.RegistryFile = envOr("SERVERCTL_CONFIG", filepath.Join(homeDir(), ".config", "serverctl", "projects.json"))
+	cfg.StateDir = envOr("SERVERCTL_STATE_DIR", filepath.Join(homeDir(), ".local", "state", "serverctl"))
 	cfg.LogDir = filepath.Join(cfg.StateDir, "logs")
 	return cfg
 }
@@ -156,15 +156,15 @@ func (r *Registry) resolve(name string) (*Project, error) {
 		if _, p := r.get(name); p != nil {
 			return p, nil
 		}
-		return nil, fmt.Errorf("no project named %q (see `servermd list`)", name)
+		return nil, fmt.Errorf("no project named %q (see `serverctl list`)", name)
 	}
 	switch len(r.Projects) {
 	case 0:
-		return nil, errors.New("no projects yet — run `servermd add DIR`")
+		return nil, errors.New("no projects yet — run `serverctl add DIR`")
 	case 1:
 		return &r.Projects[0], nil
 	default:
-		return nil, fmt.Errorf("%d projects registered — name one (see `servermd list`)", len(r.Projects))
+		return nil, fmt.Errorf("%d projects registered — name one (see `serverctl list`)", len(r.Projects))
 	}
 }
 
@@ -333,12 +333,12 @@ func startProject(cfg Config, p *Project, opts startOpts) error {
 		return fmt.Errorf("%s is not a directory", p.Dir)
 	}
 
-	argv := []string{"sh", "-c", p.startCmd(), "servermd"}
+	argv := []string{"sh", "-c", p.startCmd(), "serverctl"}
 	argv = append(argv, opts.Args...)
 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = p.Dir
-	cmd.Env = append(os.Environ(), "SERVERMD_PROJECT="+p.Name)
+	cmd.Env = append(os.Environ(), "SERVERCTL_PROJECT="+p.Name)
 	// Own session => its own process group, so stop signals the whole tree.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	// Never hold the caller's stdin open for a daemonised child.
@@ -422,7 +422,7 @@ func startProject(cfg Config, p *Project, opts startOpts) error {
 			return nil
 		case <-time.After(3 * time.Second):
 			os.Stdout.WriteString("Compose accepted the start (detached); containers keep running.\n")
-			fmt.Printf("  `servermd logs %s -f` for process output\n", p.Name)
+			fmt.Printf("  `serverctl logs %s -f` for process output\n", p.Name)
 			cmd.Process.Release()
 			return nil
 		}
@@ -473,7 +473,7 @@ func stopProject(cfg Config, p *Project) error {
 	if stop != "" {
 		cmd := exec.Command("sh", "-c", stop)
 		cmd.Dir = p.Dir
-		cmd.Env = append(os.Environ(), "SERVERMD_PROJECT="+p.Name)
+		cmd.Env = append(os.Environ(), "SERVERCTL_PROJECT="+p.Name)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil && running {
 			return fmt.Errorf("%s: %w", stop, err)
@@ -636,7 +636,7 @@ func cmdAdd(cfg Config, reg *Registry, dirArg string, o addOpts) error {
 	if pwd != dir {
 		fmt.Printf("  pwd:   %s\n", pwd)
 	}
-	fmt.Printf("  next:  servermd start %s\n", name)
+	fmt.Printf("  next:  serverctl start %s\n", name)
 	return nil
 }
 
@@ -712,7 +712,7 @@ func cmdList(cfg Config, reg *Registry, all, full bool) error {
 	w.Flush()
 
 	if len(reg.Projects) == 0 {
-		fmt.Println("No projects yet. Run: servermd add DIR")
+		fmt.Println("No projects yet. Run: serverctl add DIR")
 		return nil
 	}
 	if shown == 0 {
@@ -867,27 +867,27 @@ func firstArg(args []string) string {
 }
 
 func usage() {
-	fmt.Print(`servermd — easy docker compose project manager
+	fmt.Print(`serverctl — easy docker compose project manager
 
 Usage:
-  servermd                       Show all projects
-  servermd add [DIR] [-n NAME] [--start CMD] [--stop CMD]
+  serverctl                       Show all projects
+  serverctl add [DIR] [-n NAME] [--start CMD] [--stop CMD]
                    [--pwd DIR] [-d TEXT] [--force]
                                  Register DIR (default: current directory)
-  servermd start [NAME] [--foreground] [-- ARGS...]
+  serverctl start [NAME] [--foreground] [-- ARGS...]
                                  Start a project in the background
-  servermd stop [NAME]           Stop it, then run the compose stop command
-  servermd restart [NAME]        Stop then start
-  servermd list [-a] [-l]        List projects (-a all, -l full details)
-  servermd status [NAME]         Show one project's state
-  servermd logs [NAME] [-f] [-n N]
+  serverctl stop [NAME]           Stop it, then run the compose stop command
+  serverctl restart [NAME]        Stop then start
+  serverctl list [-a] [-l]        List projects (-a all, -l full details)
+  serverctl status [NAME]         Show one project's state
+  serverctl logs [NAME] [-f] [-n N]
                                  Show or follow the log
-  servermd show [NAME]           Print the registered entry (JSON)
-  servermd rm NAME [--force]     Unregister a project
-  servermd cd [NAME]             Print its directory (cd "$(servermd cd NAME)")
-  servermd path                  Print the registry file
-  servermd completion [SHELL]    Print a completion script (fish, bash, zsh)
-  servermd version               Print version
+  serverctl show [NAME]           Print the registered entry (JSON)
+  serverctl rm NAME [--force]     Unregister a project
+  serverctl cd [NAME]             Print its directory (cd "$(serverctl cd NAME)")
+  serverctl path                  Print the registry file
+  serverctl completion [SHELL]    Print a completion script (fish, bash, zsh)
+  serverctl version               Print version
 
 NAME may be omitted when exactly one project is registered.
 
@@ -895,8 +895,8 @@ Defaults: start = "` + defStart + `", stop = "` + defStop + `",
 directory = the one you registered. Override them with add's flags when a
 project is unusual; no config file needs to be written by hand.
 
-Projects: ~/.config/servermd/projects.json  (SERVERMD_CONFIG)
-State:    ~/.local/state/servermd           (SERVERMD_STATE_DIR)
+Projects: ~/.config/serverctl/projects.json  (SERVERCTL_CONFIG)
+State:    ~/.local/state/serverctl           (SERVERCTL_STATE_DIR)
 `)
 }
 
@@ -907,13 +907,13 @@ func main() {
 	cfg := loadConfig()
 	reg, err := loadRegistry(cfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "servermd: %v\n", err)
+		fmt.Fprintf(os.Stderr, "serverctl: %v\n", err)
 		os.Exit(1)
 	}
 
 	if len(os.Args) < 2 {
 		if err := cmdList(cfg, reg, true, false); err != nil {
-			fmt.Fprintf(os.Stderr, "servermd: %v\n", err)
+			fmt.Fprintf(os.Stderr, "serverctl: %v\n", err)
 			os.Exit(1)
 		}
 		return
@@ -935,7 +935,7 @@ func main() {
 		usage()
 
 	case "version", "--version":
-		fmt.Println("servermd " + version)
+		fmt.Println("serverctl " + version)
 
 	case "path":
 		fmt.Println(cfg.RegistryFile)
@@ -953,7 +953,7 @@ func main() {
 		fs.BoolVar(&o.Force, "force", false, "update an existing project")
 		dirArg := firstPositional(args, fs)
 		if err := cmdAdd(cfg, reg, dirArg, o); err != nil {
-			fmt.Fprintf(os.Stderr, "servermd: %v\n", err)
+			fmt.Fprintf(os.Stderr, "serverctl: %v\n", err)
 			os.Exit(1)
 		}
 
@@ -1018,7 +1018,7 @@ func main() {
 			errExit(err)
 		}
 		if readState(cfg, p.Name).running() {
-			fmt.Fprintf(os.Stderr, "servermd: %s is already running\n", p.Name)
+			fmt.Fprintf(os.Stderr, "serverctl: %s is already running\n", p.Name)
 			os.Exit(1)
 		}
 		errExit(startProject(cfg, p, startOpts{Args: rest, Foreground: *fg}))
@@ -1059,7 +1059,7 @@ func main() {
 		errExit(cmdLogs(cfg, reg, name, o))
 
 	default:
-		fmt.Fprintf(os.Stderr, "servermd: unknown command %q\n\n", cmd)
+		fmt.Fprintf(os.Stderr, "serverctl: unknown command %q\n\n", cmd)
 		usage()
 		os.Exit(1)
 	}
@@ -1067,7 +1067,7 @@ func main() {
 
 func errExit(err error) {
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "servermd: %v\n", err)
+		fmt.Fprintf(os.Stderr, "serverctl: %v\n", err)
 		os.Exit(1)
 	}
 }

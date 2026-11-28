@@ -1,4 +1,4 @@
-/servermd
+/serverctl
 /dist/
 *.log
 .DS_Store

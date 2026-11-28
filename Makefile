@@ -1,4 +1,4 @@
-BINARY := servermd
+BINARY := serverctl
 PARAMS ?= --package --output $(CURDIR)/dist
 
 .PHONY: all build fmt vet test clean install package

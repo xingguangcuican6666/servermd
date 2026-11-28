@@ -1,8 +1,8 @@
 // Shell completion.
 //
 // The candidates are computed here, in Go, and the three shell scripts below
-// only forward the command line to `servermd __complete`. One source of truth
-// means `servermd start <TAB>` knows about the registry, and the same answer
+// only forward the command line to `serverctl __complete`. One source of truth
+// means `serverctl start <TAB>` knows about the registry, and the same answer
 // goes to fish, bash and zsh.
 package main
 
@@ -42,7 +42,7 @@ var shellCands = []cand{
 	{"zsh", "zsh completion"},
 }
 
-// Compose subcommands offered after `servermd start NAME -- `.
+// Compose subcommands offered after `serverctl start NAME -- `.
 var composeSubcmds = []cand{
 	{"up", "create and start containers"},
 	{"down", "stop and remove containers"},
@@ -110,7 +110,7 @@ var flagSets = map[string][]cand{
 }
 
 func isProgramName(s string) bool {
-	return s == "servermd" || strings.HasSuffix(s, "/servermd")
+	return s == "serverctl" || strings.HasSuffix(s, "/serverctl")
 }
 
 // completeCandidates returns the completions for a command line. args are the
@@ -313,36 +313,36 @@ func cmdComplete(reg *Registry, args []string) {
 	}
 }
 
-const fishCompletion = `# fish completion for servermd
-# install:  servermd completion fish > ~/.config/fish/completions/servermd.fish
-function __servermd_complete
+const fishCompletion = `# fish completion for serverctl
+# install:  serverctl completion fish > ~/.config/fish/completions/serverctl.fish
+function __serverctl_complete
     set -l toks (commandline -opc)
     set -l cur (commandline -ct)
     if not set -q cur[1]
         set cur ''
     end
-    servermd __complete $toks "$cur" 2>/dev/null
+    serverctl __complete $toks "$cur" 2>/dev/null
 end
 
-complete -c servermd -f -a '(__servermd_complete)'
+complete -c serverctl -f -a '(__serverctl_complete)'
 `
 
-const bashCompletion = `# bash completion for servermd
-# install:  servermd completion bash > ~/.local/share/bash-completion/completions/servermd
-_servermd() {
+const bashCompletion = `# bash completion for serverctl
+# install:  serverctl completion bash > ~/.local/share/bash-completion/completions/serverctl
+_serverctl() {
     local line
     COMPREPLY=()
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         COMPREPLY+=("${line%%$'\t'*}")
-    done < <(servermd __complete "${COMP_WORDS[@]:0:COMP_CWORD+1}" 2>/dev/null)
+    done < <(serverctl __complete "${COMP_WORDS[@]:0:COMP_CWORD+1}" 2>/dev/null)
 }
-complete -o bashdefault -o default -F _servermd servermd
+complete -o bashdefault -o default -F _serverctl serverctl
 `
 
-const zshCompletion = `#compdef servermd
-# install:  servermd completion zsh > "${fpath[1]}/_servermd"
-_servermd() {
+const zshCompletion = `#compdef serverctl
+# install:  serverctl completion zsh > "${fpath[1]}/_serverctl"
+_serverctl() {
     local -a cands
     local val desc
     while IFS=$'\t' read -r val desc; do
@@ -352,13 +352,13 @@ _servermd() {
         else
             cands+=("$val")
         fi
-    done < <(servermd __complete "${(@)words[1,CURRENT]}" 2>/dev/null)
-    _describe -t values 'servermd' cands || _files
+    done < <(serverctl __complete "${(@)words[1,CURRENT]}" 2>/dev/null)
+    _describe -t values 'serverctl' cands || _files
 }
 
-if [ "$funcstack[1]" = "_servermd" ]; then
-    _servermd "$@"
+if [ "$funcstack[1]" = "_serverctl" ]; then
+    _serverctl "$@"
 else
-    compdef _servermd servermd
+    compdef _serverctl serverctl
 fi
 `

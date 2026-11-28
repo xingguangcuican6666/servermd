@@ -1,12 +1,12 @@
 #!/bin/sh
-# Smoke tests for servermd. Runs against a throwaway config/state directory.
+# Smoke tests for serverctl. Runs against a throwaway config/state directory.
 set -eu
 
 cd "$(dirname "$0")"
-SMD="$(pwd)/servermd"
+SMD="$(pwd)/serverctl"
 SANDBOX=$(mktemp -d)
-export SERVERMD_CONFIG="$SANDBOX/projects.json"
-export SERVERMD_STATE_DIR="$SANDBOX/state"
+export SERVERCTL_CONFIG="$SANDBOX/projects.json"
+export SERVERCTL_STATE_DIR="$SANDBOX/state"
 trap 'rm -rf "$SANDBOX"' EXIT INT TERM
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -15,14 +15,14 @@ pass() { echo "ok - $*"; }
 mkdir -p "$SANDBOX/app" "$SANDBOX/other"
 (cd "$SANDBOX/app" && touch compose.yaml)
 $SMD add "$SANDBOX/app" --start 'echo started in $PWD; sleep 30' --stop 'echo stopped-cleanly' >/dev/null
-grep -q '"name": "app"' "$SERVERMD_CONFIG" || fail "add did not register the directory"
-grep -q "\"dir\": \"$SANDBOX/app\"" "$SERVERMD_CONFIG" || fail "dir not recorded"
+grep -q '"name": "app"' "$SERVERCTL_CONFIG" || fail "add did not register the directory"
+grep -q "\"dir\": \"$SANDBOX/app\"" "$SERVERCTL_CONFIG" || fail "dir not recorded"
 pass "add"
 
 # default name comes from the current directory when no DIR is given
 mkdir -p "$SANDBOX/my-app"
 (cd "$SANDBOX/my-app" && "$SMD" add >/dev/null)
-grep -q '"name": "my-app"' "$SERVERMD_CONFIG" || fail "add from cwd did not name the project after the directory"
+grep -q '"name": "my-app"' "$SERVERCTL_CONFIG" || fail "add from cwd did not name the project after the directory"
 $SMD rm my-app >/dev/null
 pass "add from cwd"
 
@@ -71,7 +71,7 @@ pass "stop"
 mkdir -p "$SANDBOX/longdir"
 $SMD add "$SANDBOX/longdir" -n long --start "trap '' TERM; exec sleep 60" >/dev/null
 $SMD start long >/dev/null || fail "start long failed"
-PID=$(cat "$SERVERMD_STATE_DIR/long.pid")
+PID=$(cat "$SERVERCTL_STATE_DIR/long.pid")
 kill -0 "$PID" 2>/dev/null || fail "long project not running"
 $SMD stop long >/dev/null
 if [ -d "/proc/$PID" ]; then fail "long project survived stop"; fi
@@ -108,21 +108,21 @@ $SMD stop >/dev/null
 pass "name may be omitted with one project"
 
 # --- registry survives concurrent-ish rewrites (atomic save) ----------------
-echo '{"projects":[]}' >"$SERVERMD_CONFIG"
+echo '{"projects":[]}' >"$SERVERCTL_CONFIG"
 for n in a b c d; do mkdir -p "$SANDBOX/$n"; $SMD add "$SANDBOX/$n" -n "$n" >/dev/null 2>&1; done
 $SMD list -a | grep -c . | grep -q 5 || fail "registry lost entries"
 pass "registry save is atomic"
 
 # --- completion --------------------------------------------------------------
-$SMD __complete servermd "" | cut -f1 | grep -qx start || fail "subcommands not completed"
-$SMD __complete servermd start "" | cut -f1 | grep -qx d || fail "project names not completed"
-$SMD __complete servermd start a | cut -f1 | grep -qx a || fail "completion ignores the prefix"
-if $SMD __complete servermd start d "" | grep -q .; then fail "completed past the project name"; fi
-$SMD __complete servermd start - | cut -f1 | grep -qx -- --foreground || fail "start flags not completed"
-$SMD __complete servermd start d -- "" | cut -f1 | grep -qx ps || fail "compose subcommands not completed after --"
-$SMD __complete servermd add "$SANDBOX/ap" | cut -f1 | grep -qx "$SANDBOX/app/" || fail "directories not completed"
-$SMD completion fish | grep -q '__servermd_complete' || fail "fish script wrong"
-$SMD completion bash | grep -q '_servermd' || fail "bash script wrong"
+$SMD __complete serverctl "" | cut -f1 | grep -qx start || fail "subcommands not completed"
+$SMD __complete serverctl start "" | cut -f1 | grep -qx d || fail "project names not completed"
+$SMD __complete serverctl start a | cut -f1 | grep -qx a || fail "completion ignores the prefix"
+if $SMD __complete serverctl start d "" | grep -q .; then fail "completed past the project name"; fi
+$SMD __complete serverctl start - | cut -f1 | grep -qx -- --foreground || fail "start flags not completed"
+$SMD __complete serverctl start d -- "" | cut -f1 | grep -qx ps || fail "compose subcommands not completed after --"
+$SMD __complete serverctl add "$SANDBOX/ap" | cut -f1 | grep -qx "$SANDBOX/app/" || fail "directories not completed"
+$SMD completion fish | grep -q '__serverctl_complete' || fail "fish script wrong"
+$SMD completion bash | grep -q '_serverctl' || fail "bash script wrong"
 $SMD completion zsh | grep -q '#compdef' || fail "zsh script wrong"
 pass "completion"
 
@@ -135,12 +135,12 @@ $SMD completion fish >/dev/null 2>&1 || fail "completion command broken"
     fail "install.sh --package failed"
 [ -n "$(ls "$PKGDIR" 2>/dev/null)" ] || fail "no package produced"
 case "$(ls "$PKGDIR")" in
-*.deb) dpkg-deb -c "$PKGDIR"/*.deb | grep -q 'usr/share/fish/vendor_completions.d/servermd.fish' ||
+*.deb) dpkg-deb -c "$PKGDIR"/*.deb | grep -q 'usr/share/fish/vendor_completions.d/serverctl.fish' ||
     fail "deb lacks the fish completion" ;;
-*.pkg.tar.zst) bsdtar -tf "$PKGDIR"/*.pkg.tar.zst | grep -q 'usr/share/zsh/site-functions/_servermd' ||
+*.pkg.tar.zst) bsdtar -tf "$PKGDIR"/*.pkg.tar.zst | grep -q 'usr/share/zsh/site-functions/_serverctl' ||
     fail "pacman package lacks the zsh completion" ;;
 *.rpm) rpm -qlp "$PKGDIR"/*.rpm >/dev/null 2>&1 || fail "rpm unreadable" ;;
-*.tar.gz) tar -tzf "$PKGDIR"/*.tar.gz | grep -q 'usr/bin/servermd' || fail "tarball lacks the binary" ;;
+*.tar.gz) tar -tzf "$PKGDIR"/*.tar.gz | grep -q 'usr/bin/serverctl' || fail "tarball lacks the binary" ;;
 *) fail "unexpected package format in $PKGDIR" ;;
 esac
 pass "install.sh builds a package with completions"

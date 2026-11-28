@@ -1,22 +1,22 @@
-# servermd
+# serverctl
 
 A one-command manager for docker compose projects — no unit files, no
 systemd vocabulary.
 
 ```
 $ cd ~/compose/grocy
-$ servermd add              # registers this directory, named "grocy"
+$ serverctl add              # registers this directory, named "grocy"
 Added grocy → /home/me/compose/grocy
-  next:  servermd start grocy
+  next:  serverctl start grocy
 
-$ servermd start            # docker compose up -d, in that directory
+$ serverctl start            # docker compose up -d, in that directory
 Started grocy (pid 42317)
 
-$ servermd                  # what is registered / running
+$ serverctl                  # what is registered / running
 NAME   STATE
 grocy  active running
 
-$ servermd logs -f
+$ serverctl logs -f
 ```
 
 ## Install
@@ -34,7 +34,7 @@ fish, bash and zsh completions**, so completion works as soon as it is
 installed. Force a format with `--format deb|rpm|pacman|tarball`.
 
 ```sh
-make            # build ./servermd
+make            # build ./serverctl
 make package    # native package into ./dist
 make install    # plain copy into ~/.local/bin
 ```
@@ -43,19 +43,19 @@ make install    # plain copy into ~/.local/bin
 
 | command | does |
 |---|---|
-| `servermd` | List projects |
-| `servermd add [DIR]` | Register a directory (default: current one). Name = directory name. |
-| `servermd start [NAME] [-- ARGS...]` | Run `docker compose up -d` there, in the background |
-| `servermd stop [NAME]` | Stop the process tree, then `docker compose down` |
-| `servermd restart [NAME]` | Stop, then start |
-| `servermd logs [NAME] [-f] [-n N]` | Show or follow output |
-| `servermd status [NAME]` | Dir, commands, state |
-| `servermd cd [NAME]` | Print its directory: `cd "$(servermd cd)"` |
-| `servermd rm NAME` | Unregister (running projects need `--force`) |
-| `servermd list -a -l` | All projects / extra columns |
+| `serverctl` | List projects |
+| `serverctl add [DIR]` | Register a directory (default: current one). Name = directory name. |
+| `serverctl start [NAME] [-- ARGS...]` | Run `docker compose up -d` there, in the background |
+| `serverctl stop [NAME]` | Stop the process tree, then `docker compose down` |
+| `serverctl restart [NAME]` | Stop, then start |
+| `serverctl logs [NAME] [-f] [-n N]` | Show or follow output |
+| `serverctl status [NAME]` | Dir, commands, state |
+| `serverctl cd [NAME]` | Print its directory: `cd "$(serverctl cd)"` |
+| `serverctl rm NAME` | Unregister (running projects need `--force`) |
+| `serverctl list -a -l` | All projects / extra columns |
 
 **The name is optional whenever exactly one project is registered** — so a
-one-project setup is just `servermd start`, `servermd stop`, `servermd logs`.
+one-project setup is just `serverctl start`, `serverctl stop`, `serverctl logs`.
 
 `up`/`down` are aliases for `start`/`stop`.
 
@@ -65,7 +65,7 @@ Defaults are `docker compose up -d` / `docker compose down` in the directory
 you registered. Override any of it at registration time:
 
 ```sh
-servermd add ~/compose/media --name media \
+serverctl add ~/compose/media --name media \
     --start 'docker compose -f docker-compose.nas.yml up -d' \
     --stop  'docker compose -f docker-compose.nas.yml down' \
     --pwd   /srv/media \
@@ -76,30 +76,30 @@ Extra arguments are appended to the start command, so compose subcommands work
 without re-registering:
 
 ```sh
-servermd start media -- ps
-servermd start media -- logs -f web
+serverctl start media -- ps
+serverctl start media -- logs -f web
 ```
 
 Anything that is not compose works too — the commands are plain `sh -c`:
 
 ```sh
-servermd add ~/app --start './run.sh --daemon' --stop './run.sh --stop'
+serverctl add ~/app --start './run.sh --daemon' --stop './run.sh --stop'
 ```
 
 ## Shell completion
 
-Candidates come from `servermd` itself (it knows the registry), so one
+Candidates come from `serverctl` itself (it knows the registry), so one
 command installs completion for fish, bash or zsh:
 
 ```sh
 # fish
-servermd completion fish > ~/.config/fish/completions/servermd.fish
+serverctl completion fish > ~/.config/fish/completions/serverctl.fish
 
 # bash
-servermd completion bash > ~/.local/share/bash-completion/completions/servermd
+serverctl completion bash > ~/.local/share/bash-completion/completions/serverctl
 
 # zsh (any directory on $fpath)
-servermd completion zsh > "${fpath[1]}/_servermd"
+serverctl completion zsh > "${fpath[1]}/_serverctl"
 ```
 
 No argument guesses from `$SHELL`. Packages install all three, but the
@@ -107,19 +107,19 @@ completion is only loaded if your shell is configured to read those
 directories (fish: yes by default; bash: `bash-completion`; zsh: `compinit`).
 For a hand-built binary: tab completes subcommands, project names
 (with their directories as descriptions), flags, and — after
-`servermd start NAME -- ` — the compose subcommands:
+`serverctl start NAME -- ` — the compose subcommands:
 
 ```
-$ servermd start <TAB>
+$ serverctl start <TAB>
 media   /srv/media
 grocy   /home/me/compose/grocy
-$ servermd start grocy -- <TAB>
+$ serverctl start grocy -- <TAB>
 up  down  ps  logs  restart  exec  run ...
 ```
 
 ## Where things live
 
-* Registry — `~/.config/servermd/projects.json` (`SERVERMD_CONFIG`).
+* Registry — `~/.config/serverctl/projects.json` (`SERVERCTL_CONFIG`).
   One JSON object per project; hand-editable, but you never need to.
 
   ```json
@@ -130,7 +130,7 @@ up  down  ps  logs  restart  exec  run ...
     ]
   }
   ```
-* Logs — `~/.local/state/servermd/logs/NAME.log` (`SERVERMD_STATE_DIR`), appended across starts.
+* Logs — `~/.local/state/serverctl/logs/NAME.log` (`SERVERCTL_STATE_DIR`), appended across starts.
 
 ## Behaviour
 
@@ -145,8 +145,8 @@ up  down  ps  logs  restart  exec  run ...
 * No daemon. To bring projects up at login:
 
   ```sh
-  servermd list -a | awk 'NR>1 {print $1}' | while read -r p; do
-      servermd start "$p" >/dev/null 2>&1
+  serverctl list -a | awk 'NR>1 {print $1}' | while read -r p; do
+      serverctl start "$p" >/dev/null 2>&1
   done
   ```
 

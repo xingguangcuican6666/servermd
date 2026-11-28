@@ -1,5 +1,5 @@
 #!/bin/sh
-# install.sh — build servermd and install it, packed the way your distro expects.
+# install.sh — build serverctl and install it, packed the way your distro expects.
 #
 #   ./install.sh                 build a package for this distro and install it
 #   ./install.sh --package       build the package only, print its path
@@ -11,9 +11,9 @@
 # portable .tar.gz for anything else. --format forces one of deb|rpm|pacman|tarball.
 set -eu
 
-PROG=servermd
-URL=https://github.com/xingguangcuican6666/servermd
-MAINTAINER="${SERVERMD_MAINTAINER:-xingguangcuican6666 <xingguangcuican666@foxmail.com>}"
+PROG=serverctl
+URL=https://github.com/xingguangcuican6666/serverctl
+MAINTAINER="${SERVERCTL_MAINTAINER:-xingguangcuican6666 <xingguangcuican666@foxmail.com>}"
 BINDIR=/usr/bin
 SHAREDIR=/usr/share
 
@@ -113,7 +113,7 @@ esac
 
 echo "==> $PROG $VERSION ($ARCH) → $FMT package"
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/servermd-pack.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/serverctl-pack.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
 # Every package shares this tree: /usr/bin, three completion dirs, docs.
@@ -167,8 +167,8 @@ Maintainer: $MAINTAINER
 Homepage: $URL
 Recommends: docker.io | docker-ce
 Description: Zero-config manager for docker compose projects
- Register a directory and it becomes a project: servermd start runs
- docker compose up -d there and detaches, servermd stop tears it down.
+ Register a directory and it becomes a project: serverctl start runs
+ docker compose up -d there and detaches, serverctl stop tears it down.
  No unit files. Ships fish, bash and zsh completions.
 EOF
     dpkg-deb --root-owner-group -Zxz --build "$STAGE" "$PKG" >/dev/null
@@ -225,8 +225,8 @@ AutoReqProv:    no
 %global __strip /bin/true
 
 %description
-Register a directory and it becomes a project: servermd start runs
-docker compose up -d there and detaches, servermd stop tears it down.
+Register a directory and it becomes a project: serverctl start runs
+docker compose up -d there and detaches, serverctl stop tears it down.
 No unit files. Ships fish, bash and zsh completions.
 
 %install
