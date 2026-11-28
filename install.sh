@@ -354,7 +354,7 @@ rpm) $SUDO rpm -Uvh --replacepkgs "$PKG" || $SUDO dnf install -y "$PKG" ;;
 tarball) die "no package manager here; unpack it with: tar -xzf $PKG -C /" ;;
 esac
 
-say "done: $NEWEST"
+say "done: $("$BINDIR/$PROG" version 2>/dev/null || echo "$PROG $VERSION")"
 if [ -s "$CLEANUP" ]; then
     say "an older copy of $PROG is left at $(tr '\n' ' ' <"$CLEANUP") (from 'make install')"
     say "remove it on PATH after checking: rm $(tr '\n' ' ' <"$CLEANUP")"
