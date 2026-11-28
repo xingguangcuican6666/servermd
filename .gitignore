@@ -1,4 +1,6 @@
 /serverctl
 /dist/
+.gocache/
+.gotmp/
 *.log
 .DS_Store
