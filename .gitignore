@@ -1,3 +1,4 @@
 /servermd
+/dist/
 *.log
 .DS_Store

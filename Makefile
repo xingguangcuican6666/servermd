@@ -1,6 +1,7 @@
 BINARY := servermd
+PARAMS ?= --package --output $(CURDIR)/dist
 
-.PHONY: all build fmt vet test clean install
+.PHONY: all build fmt vet test clean install package
 
 all: build
 
@@ -16,8 +17,13 @@ vet:
 test: build
 	@sh test.sh
 
+# native package for this distro (deb, rpm, pacman or tarball) in ./dist
+package:
+	./install.sh $(PARAMS)
+
 clean:
 	rm -f $(BINARY)
+	rm -rf dist
 
 install: build
 	install -Dm755 $(BINARY) $(HOME)/.local/bin/$(BINARY)

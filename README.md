@@ -22,8 +22,21 @@ $ servermd logs -f
 ## Install
 
 ```sh
-go build -o servermd . && install -m755 servermd ~/.local/bin/
-# or: make install
+./install.sh                    # build a package for this distro and install it
+./install.sh --package          # just build it, into ./dist
+./install.sh --prefix ~/.local  # no package manager, no root
+```
+
+`install.sh` needs Go, detects the distro (`/etc/os-release`) and builds the
+matching package — `.deb` via `dpkg-deb`, pacman `.pkg.tar.zst`, `.rpm` via
+`rpmbuild`, or a `.tar.gz` fallback. Every package carries the binary **and the
+fish, bash and zsh completions**, so completion works as soon as it is
+installed. Force a format with `--format deb|rpm|pacman|tarball`.
+
+```sh
+make            # build ./servermd
+make package    # native package into ./dist
+make install    # plain copy into ~/.local/bin
 ```
 
 ## Everyday commands
@@ -89,7 +102,10 @@ servermd completion bash > ~/.local/share/bash-completion/completions/servermd
 servermd completion zsh > "${fpath[1]}/_servermd"
 ```
 
-No argument guesses from `$SHELL`. Tab completes subcommands, project names
+No argument guesses from `$SHELL`. Packages install all three, but the
+completion is only loaded if your shell is configured to read those
+directories (fish: yes by default; bash: `bash-completion`; zsh: `compinit`).
+For a hand-built binary: tab completes subcommands, project names
 (with their directories as descriptions), flags, and — after
 `servermd start NAME -- ` — the compose subcommands:
 

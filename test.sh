@@ -126,4 +126,23 @@ $SMD completion bash | grep -q '_servermd' || fail "bash script wrong"
 $SMD completion zsh | grep -q '#compdef' || fail "zsh script wrong"
 pass "completion"
 
+# --- packaging --------------------------------------------------------------
+# build the native format into a throwaway dir; a .deb and .tar.gz can be
+# checked without root, other formats only need to produce a file
+PKGDIR="$SANDBOX/dist"
+$SMD completion fish >/dev/null 2>&1 || fail "completion command broken"
+./install.sh --package --no-build --output "$PKGDIR" >/dev/null 2>&1 ||
+    fail "install.sh --package failed"
+[ -n "$(ls "$PKGDIR" 2>/dev/null)" ] || fail "no package produced"
+case "$(ls "$PKGDIR")" in
+*.deb) dpkg-deb -c "$PKGDIR"/*.deb | grep -q 'usr/share/fish/vendor_completions.d/servermd.fish' ||
+    fail "deb lacks the fish completion" ;;
+*.pkg.tar.zst) bsdtar -tf "$PKGDIR"/*.pkg.tar.zst | grep -q 'usr/share/zsh/site-functions/_servermd' ||
+    fail "pacman package lacks the zsh completion" ;;
+*.rpm) rpm -qlp "$PKGDIR"/*.rpm >/dev/null 2>&1 || fail "rpm unreadable" ;;
+*.tar.gz) tar -tzf "$PKGDIR"/*.tar.gz | grep -q 'usr/bin/servermd' || fail "tarball lacks the binary" ;;
+*) fail "unexpected package format in $PKGDIR" ;;
+esac
+pass "install.sh builds a package with completions"
+
 echo "all tests passed"
