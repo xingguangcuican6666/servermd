@@ -30,6 +30,7 @@ var subcmds = []cand{
 	{"show", "print the registered entry (JSON)"},
 	{"cd", "print a project's directory"},
 	{"rm", "unregister a project"},
+	{"discover", "find compose projects docker runs but you have not registered"},
 	{"path", "print the registry file"},
 	{"completion", "print a shell completion script"},
 	{"version", "print the version"},
@@ -182,6 +183,11 @@ func completeCandidates(reg *Registry, args []string) []cand {
 			return nil
 		}
 		return filterCands(shellCands, cur)
+	case "discover":
+		if strings.HasPrefix(cur, "-") {
+			return filterCands([]cand{{"--add", "register every discovered project"}}, cur)
+		}
+		return nil
 	}
 	return nil
 }

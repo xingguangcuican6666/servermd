@@ -126,6 +126,36 @@ $SMD completion bash | grep -q '_serverctl' || fail "bash script wrong"
 $SMD completion zsh | grep -q '#compdef' || fail "zsh script wrong"
 pass "completion"
 
+# --- docker container state --------------------------------------------------
+# A fake docker on PATH reports one running compose project; with the pid
+# gone, state must come from the containers, not from the old pid file.
+mkdir -p "$SANDBOX/fakebin"
+cat >"$SANDBOX/fakebin/docker" <<EOF
+#!/bin/sh
+[ "\$1" = "ps" ] || exit 1
+printf 'dk-web-1\trunning\tUp 2 hours\tdk\t$SANDBOX/dk\t$SANDBOX/dk/compose.yaml\t2026-11-29 03:00:00 +0800 CST\n'
+printf 'dk-db-1\trunning\tUp 2 hours\tdk\t$SANDBOX/dk\t$SANDBOX/dk/compose.yaml\t2026-11-29 03:00:00 +0800 CST\n'
+printf 'dk-old-1\texited\tExited (0) 3 hours ago\tdkold\t$SANDBOX/dkold\t$SANDBOX/dkold/compose.yaml\t2026-11-29 01:00:00 +0800 CST\n'
+EOF
+chmod +x "$SANDBOX/fakebin/docker"
+mkdir -p "$SANDBOX/dk" "$SANDBOX/dkold"
+touch "$SANDBOX/dk/compose.yaml" "$SANDBOX/dkold/compose.yaml"
+PATH="$SANDBOX/fakebin:$PATH" $SMD add "$SANDBOX/dk" >/dev/null
+PATH="$SANDBOX/fakebin:$PATH" $SMD list -a | grep '^dk ' | grep -q 'active running' ||
+    fail "running containers not detected"
+PATH="$SANDBOX/fakebin:$PATH" $SMD status dk | grep -q '2/2 containers up' ||
+    fail "container count not reported"
+PATH="$SANDBOX/fakebin:$PATH" $SMD discover | grep -q dkold ||
+    fail "discover did not find the unregistered project"
+PATH="$SANDBOX/fakebin:$PATH" $SMD discover | grep -q '^dk ' && fail "discover listed a registered project"
+if PATH="$SANDBOX/fakebin:$PATH" $SMD start dk >/dev/null 2>&1; then
+    fail "start ignored running containers"
+fi
+# no docker at all: fall back to the recorded process state
+$SMD list -a | grep '^dk ' | grep -q 'never run' || fail "docker-less state wrong"
+rm "$SANDBOX/fakebin/docker"
+pass "container state, discover and start guard"
+
 # --- packaging --------------------------------------------------------------
 # build the native format into a throwaway dir; a .deb and .tar.gz can be
 # checked without root, other formats only need to produce a file

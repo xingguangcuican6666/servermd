@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 const (
 	defStart = "docker compose up -d"
@@ -496,6 +496,62 @@ func stopProject(cfg Config, p *Project) error {
 // ---------------------------------------------------------------------------
 // state rendering
 
+// containerSet is the docker side of one project: the containers that exist,
+// how they are doing, and whether docker could be asked at all.
+type containerSet struct {
+	cs    []container
+	known bool
+	sum   composeStatus
+}
+
+func (c containerSet) isActive() bool {
+	return c.known && c.sum.running > 0
+}
+
+// describe renders one project. The process state from the pid file is only
+// consulted when docker cannot answer — for `docker compose up -d` the
+// containers, not the pid, are what is really running.
+func describe(p *Project, st *State, cx containerSet) (active, sub, detail string) {
+	procActive, procSub, procDetail := describeState(st)
+	up := procActive == "active"
+	if !cx.known {
+		return procActive, procSub, procDetail
+	}
+	switch {
+	case cx.isActive():
+		detail := fmt.Sprintf("%d/%d containers up", cx.sum.running, cx.sum.total)
+		if up {
+			detail = fmt.Sprintf("pid %d · %s", st.PID, detail)
+		}
+		return "active", "running", detail
+	case cx.sum.total > 0:
+		if st != nil && !st.Exited {
+			detail := fmt.Sprintf("%d/%d containers up", cx.sum.running, cx.sum.total)
+			if up {
+				detail += ", process alive"
+				return "active", "starting", detail
+			}
+			return "inactive", "stopped", detail
+		}
+		what := "stopped"
+		if cx.sum.exited > 0 && cx.sum.created == 0 {
+			what = "exited"
+		}
+		return "inactive", what, plural(cx.sum.total, "container") + " stopped"
+	}
+	if up {
+		return procActive, procSub, procDetail
+	}
+	return "inactive", "never run", ""
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("1 %s", word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
 func describeState(st *State) (active, sub, detail string) {
 	if st == nil {
 		return "inactive", "never run", ""
@@ -512,6 +568,24 @@ func describeState(st *State) (active, sub, detail string) {
 		return "inactive", "exited", "exit " + code
 	}
 	return "inactive", "dead", ""
+}
+
+// containerState asks docker once for every registered project, so even
+// `serverctl list` costs a single `docker ps`.
+func containerState(reg *Registry) map[string]containerSet {
+	out := make(map[string]containerSet, len(reg.Projects))
+	cs, err := dockerContainers()
+	if err != nil {
+		for _, p := range reg.Projects {
+			out[p.Name] = containerSet{}
+		}
+		return out
+	}
+	for _, p := range reg.Projects {
+		mine, known := p.lookup(cs, true)
+		out[p.Name] = containerSet{cs: mine, known: known, sum: summarize(mine)}
+	}
+	return out
 }
 
 func statusColor(s string) string {
@@ -696,9 +770,10 @@ func cmdList(cfg Config, reg *Registry, all, full bool) error {
 	} else {
 		fmt.Fprintln(w, "NAME\tSTATE")
 	}
+	containers := containerState(reg)
 	shown := 0
 	for _, p := range ps {
-		active, sub, _ := describeState(readState(cfg, p.Name))
+		active, sub, _ := describe(&p, readState(cfg, p.Name), containers[p.Name])
 		if !all && active != "active" {
 			continue
 		}
@@ -727,7 +802,8 @@ func cmdStatus(cfg Config, reg *Registry, name string) error {
 		return err
 	}
 	st := readState(cfg, p.Name)
-	active, sub, detail := describeState(st)
+	cx := containerState(reg)[p.Name]
+	active, sub, detail := describe(p, st, cx)
 	fmt.Printf("%s (%s %s)\n", p.Name, statusColor(active), sub)
 	if detail != "" {
 		fmt.Printf("  %s\n", detail)
@@ -885,6 +961,8 @@ Usage:
   serverctl show [NAME]           Print the registered entry (JSON)
   serverctl rm NAME [--force]     Unregister a project
   serverctl cd [NAME]             Print its directory (cd "$(serverctl cd NAME)")
+  serverctl discover [--add]     Show compose projects docker runs but you
+                                 have not registered (--add registers them)
   serverctl path                  Print the registry file
   serverctl completion [SHELL]    Print a completion script (fish, bash, zsh)
   serverctl version               Print version
@@ -939,6 +1017,9 @@ func main() {
 
 	case "path":
 		fmt.Println(cfg.RegistryFile)
+
+	case "discover":
+		errExit(cmdDiscover(cfg, reg, hasFlag(args, "--add")))
 
 	case "add":
 		fs := flag.NewFlagSet("add", flag.ExitOnError)
@@ -1017,7 +1098,7 @@ func main() {
 		if err != nil {
 			errExit(err)
 		}
-		if readState(cfg, p.Name).running() {
+		if readState(cfg, p.Name).running() || containerState(reg)[p.Name].isActive() {
 			fmt.Fprintf(os.Stderr, "serverctl: %s is already running\n", p.Name)
 			os.Exit(1)
 		}
@@ -1063,6 +1144,64 @@ func main() {
 		usage()
 		os.Exit(1)
 	}
+}
+
+func hasFlag(args []string, want string) bool {
+	for _, a := range args {
+		if a == want {
+			return true
+		}
+	}
+	return false
+}
+
+// cmdDiscover lists compose projects docker is running that are not in the
+// registry — the reverse direction of `list`, for projects started by hand.
+func cmdDiscover(cfg Config, reg *Registry, addThem bool) error {
+	cs, err := dockerContainers()
+	if err != nil {
+		return fmt.Errorf("cannot ask docker: %v", err)
+	}
+	found := discover(cs)
+	var unknown []Discovered
+	for _, d := range found {
+		if !registered(reg, d) {
+			unknown = append(unknown, d)
+		}
+	}
+	if len(unknown) == 0 {
+		fmt.Println("Every running compose project is already registered.")
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tSTATE\tDIR")
+	for _, d := range unknown {
+		state := "stopped"
+		if d.Running {
+			state = "running"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", d.Name, state, d.Dir)
+	}
+	w.Flush()
+	if !addThem {
+		fmt.Println("\nadd them with: serverctl discover --add")
+		return nil
+	}
+	for _, d := range unknown {
+		if err := cmdAdd(cfg, reg, d.Dir, addOpts{Name: d.Name}); err != nil {
+			fmt.Fprintf(os.Stderr, "serverctl: %s: %v\n", d.Name, err)
+		}
+	}
+	return nil
+}
+
+func registered(reg *Registry, d Discovered) bool {
+	for _, p := range reg.Projects {
+		if p.Dir == d.Dir || p.key().name == composeProjectName(d.Dir) {
+			return true
+		}
+	}
+	return false
 }
 
 func errExit(err error) {

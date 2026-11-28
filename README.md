@@ -54,6 +54,8 @@ make install    # plain copy into ~/.local/bin
 | `serverctl logs [NAME] [-f] [-n N]` | Show or follow output |
 | `serverctl status [NAME]` | Dir, commands, state |
 | `serverctl cd [NAME]` | Print its directory: `cd "$(serverctl cd)"` |
+| `serverctl discover` | Show compose projects docker runs that you never registered |
+| `serverctl discover --add` | Register all of them |
 | `serverctl rm NAME` | Unregister (running projects need `--force`) |
 | `serverctl list -a -l` | All projects / extra columns |
 
@@ -134,6 +136,28 @@ up  down  ps  logs  restart  exec  run ...
   }
   ```
 * Logs — `~/.local/state/serverctl/logs/NAME.log` (`SERVERCTL_STATE_DIR`), appended across starts.
+
+## State comes from the containers
+
+`docker compose up -d` returns immediately, so the pid `serverctl` recorded is
+gone while the containers keep running. `list` and `status` therefore ask
+docker (one `docker ps -a`, using the `com.docker.compose.*` labels) and
+report the containers:
+
+```
+$ serverctl
+NAME   STATE
+grocy  active running          # 3/3 containers up
+media  inactive exited         # 1 container stopped
+```
+
+If docker is not installed or the daemon is down, the recorded process state
+is used instead — the table still works, it just knows less. `start` refuses
+to act when the containers of that project are already running.
+
+`discover` is the other direction: it lists compose projects docker is
+running whose working dir is not registered, so a project started by hand
+can be adopted with `serverctl discover --add`.
 
 ## Behaviour
 
