@@ -33,6 +33,9 @@ matching package — `.deb` via `dpkg-deb`, pacman `.pkg.tar.zst`, `.rpm` via
 fish, bash and zsh completions**, so completion works as soon as it is
 installed. Force a format with `--format deb|rpm|pacman|tarball`.
 
+Packages are named after the repository, `servermd`, but install the command
+`serverctl` (override with `SERVERCTL_PKGNAME=`).
+
 ```sh
 make            # build ./serverctl
 make package    # native package into ./dist

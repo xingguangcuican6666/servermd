@@ -12,6 +12,9 @@
 set -eu
 
 PROG=serverctl
+# Packages are published as "servermd" (the GitHub repo); the command inside
+# them is serverctl.
+PKGNAME=${SERVERCTL_PKGNAME:-servermd}
 URL=https://github.com/xingguangcuican6666/serverctl
 MAINTAINER="${SERVERCTL_MAINTAINER:-xingguangcuican6666 <xingguangcuican666@foxmail.com>}"
 BINDIR=/usr/bin
@@ -105,10 +108,10 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 
 case "$FMT" in
-deb) PKG="$OUT/${PROG}_${VERSION}_${DEBARCH}.deb" ;;
-rpm) PKG="$OUT/${PROG}-${VERSION}-1.${ARCH}.rpm" ;;
-pacman) PKG="$OUT/${PROG}-${VERSION}-1-${ARCH}.pkg.tar.zst" ;;
-tarball) PKG="$OUT/${PROG}-${VERSION}-linux-${ARCH}.tar.gz" ;;
+deb) PKG="$OUT/${PKGNAME}_${VERSION}_${DEBARCH}.deb" ;;
+rpm) PKG="$OUT/${PKGNAME}-${VERSION}-1.${ARCH}.rpm" ;;
+pacman) PKG="$OUT/${PKGNAME}-${VERSION}-1-${ARCH}.pkg.tar.zst" ;;
+tarball) PKG="$OUT/${PKGNAME}-${VERSION}-linux-${ARCH}.tar.gz" ;;
 esac
 
 echo "==> $PROG $VERSION ($ARCH) → $FMT package"
@@ -157,7 +160,7 @@ build_deb() {
     mkdir -p "$STAGE/DEBIAN"
     SIZE=$(du -sk --exclude=DEBIAN "$STAGE" | awk '{print $1}')
     cat >"$STAGE/DEBIAN/control" <<EOF
-Package: $PROG
+Package: $PKGNAME
 Version: $VERSION
 Section: admin
 Priority: optional
@@ -183,8 +186,8 @@ EOF
 build_pacman() {
     SIZE=$(du -sb "$STAGE" | awk '{print $1}')
     cat >"$STAGE/.PKGINFO" <<EOF
-pkgname = $PROG
-pkgbase = $PROG
+pkgname = $PKGNAME
+pkgbase = $PKGNAME
 pkgver = ${VERSION}-1
 pkgdesc = Zero-config manager for docker compose projects
 url = $URL
@@ -210,9 +213,9 @@ EOF
 build_rpm() {
     TOP="$WORK/rpm"
     mkdir -p "$TOP/BUILD" "$TOP/BUILDROOT" "$TOP/RPMS" "$TOP/SOURCES" "$TOP/SPECS" "$TOP/SRPMS"
-    SPEC="$TOP/SPECS/$PROG.spec"
+    SPEC="$TOP/SPECS/$PKGNAME.spec"
     cat >"$SPEC" <<EOF
-Name:           $PROG
+Name:           $PKGNAME
 Version:        $VERSION
 Release:        1
 Summary:        Zero-config manager for docker compose projects
@@ -246,7 +249,7 @@ EOF
     rpmbuild -bb --quiet --target "$ARCH" \
         --define "_topdir $TOP" --define "_rpmdir $WORK/rpms" \
         --define "_build_id_links none" "$SPEC"
-    found=$(find "$WORK/rpms" -name "${PROG}-${VERSION}-1*.rpm" | head -1)
+    found=$(find "$WORK/rpms" -name "${PKGNAME}-${VERSION}-1*.rpm" | head -1)
     [ -n "$found" ] || die "rpmbuild produced no package"
     mv "$found" "$PKG"
 }
@@ -256,8 +259,8 @@ EOF
 
 build_tarball() {
     mkdir -p "$WORK/tar"
-    cp -a "$STAGE" "$WORK/tar/$PROG-$VERSION"
-    tar --owner=0 --group=0 -C "$WORK/tar" -czf "$PKG" "$PROG-$VERSION"
+    cp -a "$STAGE" "$WORK/tar/$PKGNAME-$VERSION"
+    tar --owner=0 --group=0 -C "$WORK/tar" -czf "$PKG" "$PKGNAME-$VERSION"
 }
 
 case "$FMT" in
