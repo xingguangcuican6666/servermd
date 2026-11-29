@@ -51,6 +51,9 @@ make install    # plain copy into ~/.local/bin
 | `serverctl start [NAME] [-- ARGS...]` | Run `docker compose up -d` there, in the background |
 | `serverctl stop [NAME]` | Stop the process tree, then `docker compose down` |
 | `serverctl restart [NAME]` | Stop, then start |
+| `serverctl pull [NAME]` | Pull newer images and recreate that project's containers |
+| `serverctl pull -a` | Same, for every running project |
+| `serverctl pull -a --check` | Report which images are behind; downloads nothing |
 | `serverctl logs [NAME] [-f] [-n N]` | Show or follow output |
 | `serverctl status [NAME]` | Dir, commands, state |
 | `serverctl cd [NAME]` | Print its directory: `cd "$(serverctl cd)"` |
@@ -158,6 +161,38 @@ to act when the containers of that project are already running.
 `discover` is the other direction: it lists compose projects docker is
 running whose working dir is not registered, so a project started by hand
 can be adopted with `serverctl discover --add`.
+
+## Image updates
+
+`docker compose pull` alone fetches new images but keeps the old containers
+running until `up -d` recreates them, and doing that by hand for every project
+is the tedious part:
+
+```
+$ serverctl pull -a --check            # what is behind? nothing is downloaded
+NAME   IMAGE           STATE
+media  lscr.io/linuxserver/jellyfin:latest  update available
+grocy  grocy/grocy:4   up to date
+
+$ serverctl pull -a                    # pull, then up -d in each project
+==> media: docker compose pull
+==> media: docker compose up -d
+Updated media
+Skipped blog (no registry image to update)
+```
+
+* `--check` asks the registry for the digest each running container's image
+  tag points at now and compares it with the digest docker recorded when the
+  container was created — so the answer costs no download. Docker Hub, ghcr.io
+  and other OCI registries all work; an unreachable registry says `unknown`
+  rather than failing.
+* Projects whose images were built locally (`build:` in the compose file) have
+  nothing to pull and are skipped with a note.
+* The pull and recreate commands are derived from the project's own start
+  command, so `-f`/`-p` flags carry over:
+  `docker compose -f compose.local.yml up -d` becomes `… -f compose.local.yml pull`
+  then `… -f compose.local.yml up -d`.
+* `--dry-run` prints what would run without running it. `update` is an alias.
 
 ## Behaviour
 

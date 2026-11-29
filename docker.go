@@ -158,6 +158,25 @@ func isComposeValueFlag(a string) bool {
 	return false
 }
 
+// composeBase is the command prefix that identifies this project: the
+// compose binary plus its project flags, without the subcommand — so
+// `docker compose up -d` becomes `docker compose`, and a project started with
+// `-f docker-compose.local.yml` keeps that file in every derived command.
+func (p Project) composeBase() string {
+	flags := composeFlags(p.startCmd())
+	var base []string
+	f := strings.Fields(p.startCmd())
+	switch {
+	case len(f) >= 2 && f[0] == "docker" && f[1] == "compose":
+		base = append(base, "docker", "compose")
+	case len(f) >= 1 && f[0] == "docker-compose":
+		base = append(base, "docker-compose")
+	default:
+		return ""
+	}
+	return strings.Join(append(base, flags...), " ")
+}
+
 // isComposeProject reports whether this project is started by compose at all.
 func isComposeProject(p Project) bool {
 	f := strings.Fields(p.startCmd())
@@ -239,6 +258,38 @@ func summarize(cs []container) composeStatus {
 		}
 	}
 	return s
+}
+
+// imageRef is what a container was created from: where the image came from
+// and the digest docker recorded at that moment.
+type imageRef struct {
+	ref    string
+	digest string
+}
+
+// containerImages asks docker which image each container runs and the digest
+// of that image, so it can be compared with what the registry has now.
+func containerImages(names []string) (map[string]imageRef, error) {
+	out := map[string]imageRef{}
+	if len(names) == 0 {
+		return out, nil
+	}
+	args := append([]string{"inspect", "--format",
+		`{{.Name}}` + "\t" + `{{.Config.Image}}` + "\t" + `{{.Image}}`}, names...)
+	cmd := exec.Command("docker", args...)
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
+	b, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Split(strings.TrimSpace(line), "\t")
+		if len(f) != 3 {
+			continue
+		}
+		out[strings.TrimPrefix(f[0], "/")] = imageRef{ref: f[1], digest: f[2]}
+	}
+	return out, nil
 }
 
 // ---------------------------------------------------------------------------

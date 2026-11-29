@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-const version = "0.4.0"
+const version = "0.5.0"
 
 const (
 	defStart = "docker compose up -d"
@@ -954,6 +954,10 @@ Usage:
                                  Start a project in the background
   serverctl stop [NAME]           Stop it, then run the compose stop command
   serverctl restart [NAME]        Stop then start
+  serverctl pull [NAME] [-a] [--check] [--dry-run]
+                                 Pull newer images and recreate the containers.
+                                 -a every running project, --check report only,
+                                 --dry-run show the compose commands
   serverctl list [-a] [-l]        List projects (-a all, -l full details)
   serverctl status [NAME]         Show one project's state
   serverctl logs [NAME] [-f] [-n N]
@@ -1128,6 +1132,19 @@ func main() {
 			errExit(err)
 		}
 		errExit(startProject(cfg, p, startOpts{Args: rest, Foreground: *fg}))
+
+	case "pull", "update":
+		o := pullOpts{}
+		args = pullFlags(&o, args)
+		// `pull -a` takes no name; otherwise the first word names a project.
+		name, rest := "", args
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			name, rest = args[0], args[1:]
+		}
+		if len(rest) > 0 {
+			errExit(fmt.Errorf("pull takes no arguments after the project name (got %q)", rest[0]))
+		}
+		errExit(cmdPull(reg, name, o))
 
 	case "logs", "log":
 		fs := flag.NewFlagSet("logs", flag.ExitOnError)

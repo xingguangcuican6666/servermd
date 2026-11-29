@@ -156,6 +156,73 @@ $SMD list -a | grep '^dk ' | grep -q 'never run' || fail "docker-less state wron
 rm "$SANDBOX/fakebin/docker"
 pass "container state, discover and start guard"
 
+# --- pull: batch image updates ----------------------------------------------
+# The fake docker reports two running projects and records the compose
+# commands instead of running them, so the whole path is observable offline.
+mkdir -p "$SANDBOX/pl" "$SANDBOX/pbuilt" "$SANDBOX/pf" "$SANDBOX/fakebin"
+touch "$SANDBOX/pl/compose.yaml" "$SANDBOX/pbuilt/compose.yaml" "$SANDBOX/pf/compose.local.yml"
+digest="sha256:$(printf '%064d' 1)"
+cat >"$SANDBOX/fakebin/docker" <<EOF
+#!/bin/sh
+case "\$1" in
+ps)
+    printf 'pl-web-1\trunning\tUp\tpl\t$SANDBOX/pl\t$SANDBOX/pl/compose.yaml\t2026-11-29 03:00:00 +0800 CST\n'
+    printf 'pbuilt-app-1\trunning\tUp\tpbuilt\t$SANDBOX/pbuilt\t$SANDBOX/pbuilt/compose.yaml\t2026-11-29 03:00:00 +0800 CST\n'
+    printf 'pf-web-1\trunning\tUp\tpf\t$SANDBOX/pf\t$SANDBOX/pf/compose.local.yml\t2026-11-29 03:00:00 +0800 CST\n'
+    ;;
+inspect) # --format TEMPLATE NAME... ; one line per container, as docker does
+    shift 3
+    for n in "\$@"; do
+        case "\$n" in
+        pbuilt*) printf '/%s\tpbuilt:dev\t\n' "\$n" ;;
+        pf-*) printf '/%s\trepo.local/pf:1\t$digest\n' "\$n" ;;
+        *) printf '/%s\tnginx:1.27\t$digest\n' "\$n" ;;
+        esac
+    done
+    ;;
+compose)
+    echo "\$*" >>"$SANDBOX/compose.log"
+    echo "ran: # \$*"
+    ;;
+esac
+EOF
+chmod +x "$SANDBOX/fakebin/docker"
+PATH="$SANDBOX/fakebin:$PATH" $SMD add "$SANDBOX/pl" >/dev/null
+PATH="$SANDBOX/fakebin:$PATH" $SMD add "$SANDBOX/pbuilt" >/dev/null
+PATH="$SANDBOX/fakebin:$PATH" $SMD add "$SANDBOX/pf" \
+    --start 'docker compose -f compose.local.yml up -d' >/dev/null
+: >"$SANDBOX/compose.log"
+out=$(PATH="$SANDBOX/fakebin:$PATH" $SMD pull -a)
+echo "$out" | grep -q 'ran: # compose pull' || fail "pull did not run compose pull"
+echo "$out" | grep -q 'ran: # compose up -d' || fail "pull did not recreate the containers"
+echo "$out" | grep -q 'Skipped pbuilt (no registry image to update)' || fail "pull should skip a locally built image"
+grep -q '^compose pull' "$SANDBOX/compose.log" || fail "compose pull not invoked: $(cat "$SANDBOX/compose.log")"
+grep -q 'pbuilt' "$SANDBOX/compose.log" && fail "pull ran compose for a locally built image"
+pass "pull -a pulls and recreates"
+
+# --check answers without downloading anything, and still answers when the
+# registry cannot be reached (nginx:1.27 lives on Docker Hub)
+out=$(PATH="$SANDBOX/fakebin:$PATH" $SMD pull -a --check 2>&1) ||
+    fail "pull --check failed: $out"
+echo "$out" | grep -q 'nginx:1.27' || fail "check did not report the image"
+echo "$out" | grep -qE 'up to date|update available|unknown' || fail "check reported no state"
+pass "pull --check reports without pulling"
+
+# -f from the start command must appear in both derived commands, and
+# --dry-run must not run them
+before=$(wc -l <"$SANDBOX/compose.log")
+out=$(PATH="$SANDBOX/fakebin:$PATH" $SMD pull pf --dry-run)
+echo "$out" | grep -q 'docker compose -f compose.local.yml pull$' ||
+    fail "dry-run lost the compose file: $out"
+echo "$out" | grep -q 'docker compose -f compose.local.yml up -d$' ||
+    fail "dry-run did not plan the recreate: $out"
+[ "$(wc -l <"$SANDBOX/compose.log")" -eq "$before" ] || fail "dry-run ran compose"
+pass "pull dry-run shows the commands only"
+
+$SMD __complete serverctl "" | cut -f1 | grep -qx pull || fail "pull not completed"
+$SMD __complete serverctl pull - | cut -f1 | grep -qx -- --check || fail "pull flags not completed"
+pass "pull completion"
+
 # --- packaging --------------------------------------------------------------
 # build the native format into a throwaway dir; a .deb and .tar.gz can be
 # checked without root, other formats only need to produce a file
