@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-const version = "0.5.0"
+const version = "0.5.1"
 
 const (
 	defStart = "docker compose up -d"
@@ -682,6 +682,15 @@ func cmdAdd(cfg Config, reg *Registry, dirArg string, o addOpts) error {
 	if stop == "" && existing != nil && existing.Stop != "" {
 		stop = existing.Stop
 	}
+	// `docker compose up -f file -d` is a common slip, and compose itself
+	// fails on it ("unknown shorthand flag"). Move such flags in front of the
+	// subcommand at registration time so a later start just works.
+	if start != "" {
+		if fixed := fixComposeFlagOrder(start); fixed != start {
+			fmt.Fprintf(os.Stderr, "note: compose flags must precede the subcommand: %s\n", fixed)
+			start = fixed
+		}
+	}
 
 	p := Project{Name: name, Dir: pwd, Start: start, Stop: stop, Desc: o.Desc}
 	if i >= 0 {
@@ -812,6 +821,10 @@ func cmdStatus(cfg Config, reg *Registry, name string) error {
 	fmt.Printf("  start: %s\n", p.startCmd())
 	if stop := p.stopCmd(); stop != "" {
 		fmt.Printf("  stop:  %s\n", stop)
+	}
+	if fixed := fixComposeFlagOrder(p.startCmd()); fixed != p.startCmd() {
+		fmt.Printf("  warn:  compose flags must precede the subcommand, so this start will fail\n")
+		fmt.Printf("         fix: serverctl add %s --force --start '%s'\n", p.Dir, fixed)
 	}
 	if p.Desc != "" {
 		fmt.Printf("  desc:  %s\n", p.Desc)

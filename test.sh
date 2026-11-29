@@ -156,6 +156,36 @@ $SMD list -a | grep '^dk ' | grep -q 'never run' || fail "docker-less state wron
 rm "$SANDBOX/fakebin/docker"
 pass "container state, discover and start guard"
 
+# --- compose flag order ------------------------------------------------------
+# `docker compose up -f file -d` is rejected by compose; add repairs the order
+# instead of storing a command that can never work.
+mkdir -p "$SANDBOX/flags"
+touch "$SANDBOX/flags/docker-compose.local.yml"
+$SMD add "$SANDBOX/flags" -n flags \
+    --start 'docker compose up -f docker-compose.local.yml -d' >/dev/null 2>&1 ||
+    fail "add with misplaced flags failed"
+$SMD show flags | grep -q '"start": "docker compose -f docker-compose.local.yml up -d"' ||
+    fail "misplaced -f was not moved in front of the subcommand"
+$SMD status flags | grep -q 'stop:  docker compose -f docker-compose.local.yml down' ||
+    fail "stop command was not derived from the repaired start command"
+# already-correct and non-compose commands are left alone
+$SMD add "$SANDBOX/flags" -n flags --force \
+    --start 'docker compose -f docker-compose.local.yml up -d' >/dev/null
+$SMD show flags | grep -q '"start": "docker compose -f docker-compose.local.yml up -d"' ||
+    fail "a correct start command was rewritten"
+$SMD add "$SANDBOX/flags" -n flags --force --start './run.sh -f -d' >/dev/null
+$SMD show flags | grep -q '"start": "./run.sh -f -d"' || fail "a non-compose command was rewritten"
+# an entry that predates the repair still gets pointed out by status
+cp "$SERVERCTL_CONFIG" "$SANDBOX/reg.bak"
+printf '{"projects":[{"name":"flags","dir":"%s","start":"docker compose up -f docker-compose.local.yml -d"}]}\n' \
+    "$SANDBOX/flags" >"$SERVERCTL_CONFIG"
+$SMD status flags | grep -q 'warn:  compose flags must precede the subcommand' ||
+    fail "status did not warn about a misplaced flag"
+$SMD status flags | grep -q -- "fix: serverctl add $SANDBOX/flags --force --start 'docker compose -f docker-compose.local.yml up -d'" ||
+    fail "status did not offer the repaired command"
+cp "$SANDBOX/reg.bak" "$SERVERCTL_CONFIG"
+pass "compose flags are moved before the subcommand"
+
 # --- pull: batch image updates ----------------------------------------------
 # The fake docker reports two running projects and records the compose
 # commands instead of running them, so the whole path is observable offline.

@@ -53,6 +53,20 @@ func pullFlags(o *pullOpts, args []string) []string {
 }
 
 func cmdPull(reg *Registry, name string, o pullOpts) error {
+	var suspect []string
+	for _, p := range reg.Projects {
+		if fixed := fixComposeFlagOrder(p.startCmd()); fixed != p.startCmd() {
+			suspect = append(suspect, fmt.Sprintf("%s (%s)", p.Name, fixed))
+		}
+	}
+	defer func() {
+		if len(suspect) > 0 {
+			fmt.Fprintf(os.Stderr,
+				"note: these start commands put compose flags after the subcommand and will fail:\n  %s\nfix with: serverctl add DIR --name NAME --force --start 'CMD'\n",
+				strings.Join(suspect, "\n  "))
+		}
+	}()
+
 	var targets []*Project
 	if o.All {
 		for i := range reg.Projects {

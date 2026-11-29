@@ -204,6 +204,11 @@ Skipped blog (no registry image to update)
   `docker compose up`.
 * `add` warns if the directory has no `compose.yaml`/`docker-compose.yml` and
   you did not give a custom start command.
+* Compose flags must come before the subcommand — `docker compose -f x.yml up -d`,
+  not `docker compose up -f x.yml -d`, which compose rejects with `unknown
+  shorthand flag`. `add` moves misplaced `-f`/`-p`/`--env-file`/… in front
+  automatically, and `status` points out any entry that still has them in the
+  wrong place.
 * No daemon. To bring projects up at login:
 
   ```sh

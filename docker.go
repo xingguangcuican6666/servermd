@@ -150,6 +150,60 @@ func composeFlags(startCmd string) []string {
 	return out
 }
 
+// composeGlobals are the compose flags that must come before the subcommand.
+// Putting them after it (`up -f file -d`) is a common slip, and compose then
+// fails with "unknown shorthand flag" because the flag never reaches it.
+var composeGlobals = map[string]bool{
+	"-f": true, "--file": true,
+	"-p": true, "--project-name": true,
+	"--project-directory": true, "--env-file": true, "--profile": true,
+	"--ansi": true, "--parallel": true, "--compatibility": true,
+}
+
+// fixComposeFlagOrder moves misplaced global flags back in front of the
+// compose subcommand, leaving the rest of the line alone. Anything that is
+// not a compose invocation comes back unchanged.
+func fixComposeFlagOrder(cmdLine string) string {
+	f := strings.Fields(cmdLine)
+	var head, rest []string
+	switch {
+	case len(f) >= 3 && f[0] == "docker" && f[1] == "compose":
+		head, rest = f[:2], f[2:]
+	case len(f) >= 1 && f[0] == "docker-compose":
+		head, rest = f[:1], f[1:]
+	default:
+		return cmdLine
+	}
+	if len(rest) == 0 || strings.HasPrefix(rest[0], "-") {
+		return cmdLine // no subcommand to anchor on
+	}
+	sub, args := rest[0], rest[1:]
+	var globals []string
+	kept := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") {
+			kept = append(kept, a)
+			continue
+		}
+		if eq := strings.Index(a, "="); eq > 0 && composeGlobals[a[:eq]] {
+			globals = append(globals, a)
+			continue
+		}
+		if composeGlobals[a] {
+			globals = append(globals, a)
+			if i+1 < len(args) {
+				globals = append(globals, args[i+1])
+				i++
+			}
+			continue
+		}
+		kept = append(kept, a)
+	}
+	out := append(append(append(head, globals...), sub), kept...)
+	return strings.Join(out, " ")
+}
+
 func isComposeValueFlag(a string) bool {
 	switch a {
 	case "-f", "-p", "--file", "--project-name", "--project-directory", "--env-file", "--profile", "--ansi":
